@@ -138,6 +138,11 @@ type Deps struct {
 	// chat model from a Model row. Empty leaves legacy plaintext rows usable
 	// and reports an error for sealed ones.
 	ModelAPIKeyEncryptionKey string
+	// LLMBaseURL and LLMHeaders describe the deployment's own model gateway.
+	// They let the memory extraction path apply the same routing headers when
+	// its Model row points at that same host.
+	LLMBaseURL string
+	LLMHeaders map[string]string
 	// A2A runs a selection that names a single external A2A agent. Nil leaves
 	// such a selection to the engine, which cannot execute it.
 	A2A *a2ainvoke.Service

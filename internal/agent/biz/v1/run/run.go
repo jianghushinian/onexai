@@ -18,6 +18,7 @@ package run
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -216,6 +217,7 @@ func (b *runBiz) ListApproval(
 
 // Cancel implements RunBiz.
 func (b *runBiz) Cancel(ctx context.Context, req *v1.CancelRunRequest) error {
+	var runRow *model.RunM
 	if b.store != nil {
 		row, err := b.store.GetRun(ctx, req.GetId())
 		switch {
@@ -223,6 +225,7 @@ func (b *runBiz) Cancel(ctx context.Context, req *v1.CancelRunRequest) error {
 			if err := b.requireRunOwner(ctx, row.SessionID); err != nil {
 				return err
 			}
+			runRow = row
 		case errors.Is(err, store.ErrNotFound):
 			if _, aerr := b.store.GetAdmission(ctx, req.GetId()); aerr == nil {
 				// Admitted but not started: there is no engine run to stop.
@@ -239,6 +242,32 @@ func (b *runBiz) Cancel(ctx context.Context, req *v1.CancelRunRequest) error {
 		return err
 	}
 	if b.store != nil {
+		// Stop is a broadcast: it asks whichever pod still owns the run to stop.
+		// When no pod owns it — the agent restarted, or the row is stale — the
+		// broadcast succeeds against nobody and the persisted row would stay
+		// running forever, blocking the session with 409 Busy. The row is the
+		// user's view of the cancel, so settle it here. A live run may settle
+		// itself a moment later; the version fence lets exactly one writer win,
+		// and the loser's ErrVersionConflict is the expected answer.
+		if runRow != nil && runRow.State == model.RunStateRunning {
+			runRow.State = model.RunStateCanceled
+			runRow.Error = "canceled by user"
+			runRow.FinishedAt = time.Now().UnixMilli()
+			payload, _ := json.Marshal(map[string]any{
+				"status": "canceled",
+				"answer": "",
+				"error":  "canceled by user",
+			})
+			event := &model.RunEventM{
+				Type:      "final",
+				Payload:   string(payload),
+				CreatedAt: runRow.FinishedAt,
+			}
+			if err := b.store.SettleRun(ctx, runRow, runRow.Version, []*model.RunEventM{event}); err != nil &&
+				!errors.Is(err, runstore.ErrVersionConflict) {
+				return errno.ErrOperationFailed.WithMessage("%s", err.Error())
+			}
+		}
 		if err := b.store.CancelAdmission(ctx, req.GetId(), "canceled"); err != nil {
 			return errno.ErrOperationFailed.WithMessage("%s", err.Error())
 		}

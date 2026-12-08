@@ -499,6 +499,9 @@ func (h *HealthReporter) callModelsEndpoint(ctx context.Context, model *agentv1a
 	if err != nil {
 		return false, false, fmt.Sprintf("invalid endpoint: %v", err)
 	}
+	for key, value := range model.Spec.Headers {
+		req.Header.Set(key, value)
+	}
 	if apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}

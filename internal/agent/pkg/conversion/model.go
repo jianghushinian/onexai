@@ -37,6 +37,7 @@ func ModelV1ToModelModel(p *v1.Model) *model.ModelM {
 		Model:        p.GetModel(),
 		Labels:       p.GetLabels(),
 		Capabilities: p.GetCapabilities(),
+		Headers:      p.GetHeaders(),
 		CreatedAt:    p.GetCreatedAt(),
 		UpdatedAt:    p.GetUpdatedAt(),
 	}
@@ -78,6 +79,7 @@ func ModelModelToModelV1(m *model.ModelM) *v1.Model {
 		Model:        m.Model,
 		Labels:       m.Labels,
 		Capabilities: m.Capabilities,
+		Headers:      m.Headers,
 		CreatedAt:    m.CreatedAt,
 		UpdatedAt:    m.UpdatedAt,
 	}

@@ -180,7 +180,7 @@ func TestProbeModelReportsUpstreamError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	resp := probeModel(context.Background(), srv.URL, "test-key", "deepseek-flash", 5*time.Second, true)
+	resp := probeModel(context.Background(), srv.URL, "test-key", "deepseek-flash", 5*time.Second, true, nil)
 
 	if resp.GetOk() {
 		t.Fatal("probe reported success for a 404")
@@ -198,7 +198,7 @@ func TestProbeModelSucceeds(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	resp := probeModel(context.Background(), srv.URL, "test-key", "deepseek-flash", 5*time.Second, true)
+	resp := probeModel(context.Background(), srv.URL, "test-key", "deepseek-flash", 5*time.Second, true, nil)
 
 	if !resp.GetOk() {
 		t.Fatalf("probe failed: %q", resp.GetMessage())

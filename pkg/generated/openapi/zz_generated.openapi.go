@@ -5726,6 +5726,21 @@ func schema_pkg_apis_agent_v1alpha1_ModelSpec(ref common.ReferenceCallback) comm
 							Ref:         ref(v1alpha1.ModelParams{}.OpenAPIModelName()),
 						},
 					},
+					"headers": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Headers are extra request headers this endpoint requires, beyond the OpenAI wire format (a gateway's routing header, for example). They are sent on every call to this model, including the connectivity test. They are not a place for credentials: the API key has its own field and is stored sealed. Content-Type and Authorization are set by the client after these, so a header here cannot replace the credential.",
+							Type:        []string{"object"},
+							AdditionalProperties: &spec.SchemaOrBool{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Default: "",
+										Type:    []string{"string"},
+										Format:  "",
+									},
+								},
+							},
+						},
+					},
 				},
 				Required: []string{"endpoint", "model"},
 			},

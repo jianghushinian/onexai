@@ -42,6 +42,14 @@ type ModelSpecApplyConfiguration struct {
 	Capabilities []string `json:"capabilities,omitempty"`
 	// Params are sampling defaults for this endpoint.
 	Params *ModelParamsApplyConfiguration `json:"params,omitempty"`
+	// Headers are extra request headers this endpoint requires, beyond the
+	// OpenAI wire format (a gateway's routing header, for example). They are
+	// sent on every call to this model, including the connectivity test.
+	//
+	// They are not a place for credentials: the API key has its own field and
+	// is stored sealed. Content-Type and Authorization are set by the client
+	// after these, so a header here cannot replace the credential.
+	Headers map[string]string `json:"headers,omitempty"`
 }
 
 // ModelSpecApplyConfiguration constructs a declarative configuration of the ModelSpec type for use with
@@ -129,5 +137,13 @@ func (b *ModelSpecApplyConfiguration) WithCapabilities(values ...string) *ModelS
 // If called multiple times, the Params field is set to the value of the last call.
 func (b *ModelSpecApplyConfiguration) WithParams(value *ModelParamsApplyConfiguration) *ModelSpecApplyConfiguration {
 	b.Params = value
+	return b
+}
+
+// WithHeaders sets the Headers field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Headers field is set to the value of the last call.
+func (b *ModelSpecApplyConfiguration) WithHeaders(value map[string]string) *ModelSpecApplyConfiguration {
+	b.Headers = value
 	return b
 }

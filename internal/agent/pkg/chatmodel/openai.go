@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -53,6 +54,11 @@ type OpenAIChatModel struct {
 	// maxTokens is the deployment's ceiling on one completion, or 0 for none.
 	// It is the last of the three sources outputCeiling consults.
 	maxTokens int
+	// headers are extra request headers an upstream gateway needs beyond the
+	// OpenAI wire format (OpenCode, for example, routes on x-opencode-session).
+	// They are set before Content-Type/Authorization so a configured header can
+	// never replace the credential this client sends.
+	headers map[string]string
 }
 
 // Ensure the interface is satisfied.
@@ -81,6 +87,77 @@ func (m *OpenAIChatModel) WithHTTPClient(client *http.Client) *OpenAIChatModel {
 	cp := ptr.Clone(m)
 	cp.client = client
 	return cp
+}
+
+// WithHeaders returns a copy that sends headers with every request. The map is
+// copied, so a caller reusing its configuration map cannot change a model that
+// is already built.
+//
+// It is the escape hatch for a gateway that requires a routing header the
+// OpenAI wire format does not define (see options.LLMOptions.Headers). Nothing
+// is sent when headers is empty, which is every ordinary deployment.
+func (m *OpenAIChatModel) WithHeaders(headers map[string]string) *OpenAIChatModel {
+	if len(headers) == 0 {
+		return m
+	}
+	cp := ptr.Clone(m)
+	cp.headers = make(map[string]string, len(headers))
+	for key, value := range headers {
+		cp.headers[key] = value
+	}
+	return cp
+}
+
+// HeadersForEndpoint returns headers when endpoint is the same host as the
+// deployment's own model base URL, and nil otherwise.
+//
+// A gateway header is scoped to that gateway. Sending it to an arbitrary
+// user-configured endpoint would at best be noise and at worst leak a routing
+// token to a third party, so the deployment's headers follow only the host they
+// were configured for.
+func HeadersForEndpoint(endpoint, deploymentBaseURL string, headers map[string]string) map[string]string {
+	if len(headers) == 0 {
+		return nil
+	}
+	deploymentHost := hostOf(deploymentBaseURL)
+	// No deployment endpoint means the headers are not scoped to a host; an
+	// auxiliary model that inherits them has nowhere else to get them from.
+	// (The feature test pins this: inherit with both base URLs empty.)
+	if deploymentHost == "" {
+		return headers
+	}
+	if hostOf(endpoint) != deploymentHost {
+		return nil
+	}
+	return headers
+}
+
+// MergeHeaders combines the deployment's headers with a model's own, with the
+// model's value winning on a shared key. A model that names x-opencode-session
+// itself overrides the deployment default rather than sending both.
+func MergeHeaders(base, overrides map[string]string) map[string]string {
+	if len(base) == 0 && len(overrides) == 0 {
+		return nil
+	}
+	merged := make(map[string]string, len(base)+len(overrides))
+	for key, value := range base {
+		merged[key] = value
+	}
+	for key, value := range overrides {
+		merged[key] = value
+	}
+	return merged
+}
+
+// hostOf returns the host (with port) of an absolute URL, or "" when it does
+// not parse. It compares the same way the request will be dialled, so a
+// trailing path difference does not change the answer.
+func hostOf(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" {
+		return ""
+	}
+	return strings.ToLower(parsed.Host)
 }
 
 // WithTools returns a new instance with the given tools bound (immutable).
@@ -500,6 +577,9 @@ func (m *OpenAIChatModel) do(ctx context.Context, input []*schema.Message, strea
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.baseURL+"/chat/completions", bytes.NewReader(raw))
 		if err != nil {
 			return nil, err
+		}
+		for key, value := range m.headers {
+			req.Header.Set(key, value)
 		}
 		req.Header.Set("Content-Type", "application/json")
 		if m.apiKey != "" {

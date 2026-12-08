@@ -541,6 +541,9 @@ func (v *Validator) ValidateCreateModelRequest(_ context.Context, rq *v1.CreateM
 	}
 
 	m := rq.GetModel()
+	if err := validateModelName(m.GetName()); err != nil {
+		return err
+	}
 	if m.GetOwner() != "" && m.GetApiKey() == "" {
 		return errno.ErrInvalidArgument.WithMessage("a model endpoint requires an api key")
 	}
@@ -560,9 +563,25 @@ func (v *Validator) ValidateUpdateModelRequest(_ context.Context, rq *v1.UpdateM
 	if err := validatePayload(rq.GetModel(), "model", v.ValidateModelRules()); err != nil {
 		return err
 	}
+	if err := validateModelName(rq.GetModel().GetName()); err != nil {
+		return err
+	}
 	if agentmodel.IsSealedAPIKey(rq.GetModel().GetApiKey()) {
 		return errno.ErrInvalidArgument.WithMessage(
 			"api key must be plaintext; the enc:v1: form is reserved for storage")
+	}
+	return nil
+}
+
+// validateModelName keeps the model name usable as the credential Secret's
+// prefix ("<name>-api-key"). The API used to accept any spelling and fail later
+// inside Secret creation with a generic 422, which named neither the field nor
+// the reason.
+func validateModelName(name string) error {
+	if errs := k8svalidation.IsDNS1123Subdomain(name); len(errs) > 0 {
+		return errno.ErrInvalidArgument.WithMessage(
+			"model name must be a lowercase DNS-1123 subdomain (letters, digits, '-' and '.'): %s",
+			strings.Join(errs, "; "))
 	}
 	return nil
 }

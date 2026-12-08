@@ -117,7 +117,8 @@ func newEinoEngine(cfg EngineConfig, instruction string) agentapi.Engine {
 		// assumed to be fully configured already: applying the retry policy to it
 		// again would stack two fallback chains on the same client.
 		cm = chatmodel.NewOpenAIChatModel(cfg.BaseURL, cfg.APIKey, cfg.Model)
-		cm = cm.WithRetry(cfg.FallbackModel, cfg.MaxRetries, cfg.Backoff)
+		cm = cm.WithHeaders(cfg.Headers).
+			WithRetry(cfg.FallbackModel, cfg.MaxRetries, cfg.Backoff)
 	}
 	router := cfg.ModelRouter
 	if router == nil {

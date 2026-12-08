@@ -102,6 +102,21 @@ func (h *Handler) TestModel(c *gin.Context) {
 	core.HandleJSONRequest(c, h.biz.ModelV1().Test, h.val.ValidateTestModelRequest)
 }
 
+// qualifyModelName rewrites the :name path parameter with ?namespace= so the
+// REST path can address a model that shares its name with one in another
+// namespace. The body-based routes (create, update, test) carry the namespace
+// themselves and do not use this middleware.
+func qualifyModelName(c *gin.Context) {
+	if ns := c.Query("namespace"); ns != "" {
+		for i := range c.Params {
+			if c.Params[i].Key == "name" {
+				c.Params[i].Value = ns + "/" + c.Params[i].Value
+			}
+		}
+	}
+	c.Next()
+}
+
 func init() {
 	RegisterUnified(func(engine *gin.RouterGroup, h *Handler, mws ...gin.HandlerFunc) {
 		models := engine.Group("/agent/models")
@@ -110,11 +125,13 @@ func init() {
 		// Register the static route before the parameterised one; both are
 		// distinct methods from the GET below, so gin's tree is unambiguous.
 		models.POST("/test", h.TestModel)
-		models.GET("/:name", h.GetModel)
+		models.GET("/:name", qualifyModelName, h.GetModel)
 		// The key is a separate, on-demand read: the ordinary Get response must
 		// stay free of it (it is served to every signed-in user).
-		models.GET("/:name/api-key", h.RevealModelKey)
+		models.GET("/:name/api-key", qualifyModelName, h.RevealModelKey)
+		// Update carries the namespace in the body; qualifying the path there
+		// would make the lookup see "ns/ns/name".
 		models.PUT("/:name", h.UpdateModel)
-		models.DELETE("/:name", h.DeleteModel)
+		models.DELETE("/:name", qualifyModelName, h.DeleteModel)
 	})
 }

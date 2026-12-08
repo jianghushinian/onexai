@@ -249,7 +249,13 @@ func (b *botBiz) runAITurn(ctx context.Context, dr *runtime.DynamicRuntime, ques
 	// empty title leaves buildStreamingCardJSON's header off entirely.
 	cardID, err := dr.LarkServices.CreateStreamingCard(ctx, dr.Receiver, "", "正在思考中，请稍候 ……", showReasoning, runID)
 	if err != nil {
-		return err
+		// A deployment whose Feishu app has not opened cardkit:card:write cannot
+		// create a streaming card. Losing the live preview is acceptable; losing
+		// the answer is not. Continue without a card and let closeStreamingCard
+		// deliver the answer as a message.
+		slog.WarnContext(ctx, "streaming card could not be created; the answer will be sent as a message",
+			"conv_id", dr.Address(), "error", err)
+		cardID = ""
 	}
 
 	// The turn's own context, detached from this request's cancellation. The
@@ -452,6 +458,22 @@ func (b *botBiz) closeStreamingCard(
 	status larkcard.RichCardStatus,
 	seq *stream.Sequence,
 ) error {
+	if cardID == "" {
+		// No card was ever created (the app lacks cardkit:card:write). Deliver
+		// the answer as plain text through the messaging API, which the same app
+		// already uses for its command replies. A card-shaped fallback would need
+		// a second permission this deployment may also lack; text needs only the
+		// one it demonstrably has.
+		if answer == "" {
+			return nil
+		}
+		if sendErr := b.sendMarkdownAsText(ctx, dr.Receiver, "", answer); sendErr != nil {
+			slog.ErrorContext(ctx, "failed to deliver the answer after the card could not be created",
+				"conv_id", dr.Address(), "error", sendErr)
+			return sendErr
+		}
+		return nil
+	}
 	err := dr.LarkServices.CloseStreamingCard(ctx, cardID, finalCard, seq)
 	if err == nil {
 		return nil
