@@ -2502,6 +2502,13 @@ func (in *ModelSpec) DeepCopyInto(out *ModelSpec) {
 		copy(*out, *in)
 	}
 	in.Params.DeepCopyInto(&out.Params)
+	if in.Headers != nil {
+		in, out := &in.Headers, &out.Headers
+		*out = make(map[string]string, len(*in))
+		for key, val := range *in {
+			(*out)[key] = val
+		}
+	}
 	return
 }
 

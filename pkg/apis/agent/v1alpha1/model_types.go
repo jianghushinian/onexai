@@ -63,6 +63,16 @@ type ModelSpec struct {
 	// Params are sampling defaults for this endpoint.
 	// +optional
 	Params ModelParams `json:"params,omitempty"`
+
+	// Headers are extra request headers this endpoint requires, beyond the
+	// OpenAI wire format (a gateway's routing header, for example). They are
+	// sent on every call to this model, including the connectivity test.
+	//
+	// They are not a place for credentials: the API key has its own field and
+	// is stored sealed. Content-Type and Authorization are set by the client
+	// after these, so a header here cannot replace the credential.
+	// +optional
+	Headers map[string]string `json:"headers,omitempty"`
 }
 
 // ModelParams are the sampling defaults applied to a run unless the request

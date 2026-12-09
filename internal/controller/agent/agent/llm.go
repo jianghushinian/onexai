@@ -18,6 +18,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sort"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -38,6 +40,7 @@ type aggregationModel struct {
 	APIKey         string
 	Model          string
 	Provider       string
+	Headers        map[string]string
 	Timeout        time.Duration
 	MaxTokens      int
 	MaxInputTokens int
@@ -47,7 +50,28 @@ type aggregationModel struct {
 // produce. The resourceVersion is deliberately excluded: the Model controller
 // writes status on every probe, and that must not trigger re-aggregation.
 func (m aggregationModel) identity() string {
-	return m.Name + "|" + m.Endpoint + "|" + m.Model + "|" + m.Provider
+	return m.Name + "|" + m.Endpoint + "|" + m.Model + "|" + m.Provider + "|" + headersIdentity(m.Headers)
+}
+
+// headersIdentity renders headers deterministically, so two reconciles of the
+// same endpoint cache the same summary and a changed header re-aggregates.
+func headersIdentity(headers map[string]string) string {
+	if len(headers) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(headers))
+	for key := range headers {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, key := range keys {
+		b.WriteString(key)
+		b.WriteByte('=')
+		b.WriteString(headers[key])
+		b.WriteByte(';')
+	}
+	return b.String()
 }
 
 func (m aggregationModel) chatModel() *chatmodel.OpenAIChatModel {
@@ -59,6 +83,7 @@ func (m aggregationModel) chatModel() *chatmodel.OpenAIChatModel {
 		timeout = 60 * time.Second
 	}
 	return chatmodel.NewOpenAIChatModel(m.Endpoint, m.APIKey, m.Model).
+		WithHeaders(m.Headers).
 		WithHTTPClient(&http.Client{Timeout: timeout}).
 		WithMaxTokens(m.MaxTokens).
 		WithRetry("", 2, time.Second)
@@ -145,6 +170,7 @@ func (r *Reconciler) resolveAggregationModel(ctx context.Context, agent *agentv1
 		APIKey:         apiKey,
 		Model:          model.Spec.Model,
 		Provider:       model.Spec.Provider,
+		Headers:        model.Spec.Headers,
 		Timeout:        cfg.Timeout,
 		MaxTokens:      maxTokens,
 		MaxInputTokens: maxInputTokens,

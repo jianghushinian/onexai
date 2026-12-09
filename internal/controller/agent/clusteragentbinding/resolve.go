@@ -265,6 +265,8 @@ func enabled(obj client.Object) bool {
 		return o.Spec.Enabled
 	case *agentv1alpha1.KnowledgeBase:
 		return o.Spec.Enabled
+	case *agentv1alpha1.Model:
+		return o.Spec.Enabled
 	case *agentv1alpha1.Prompt:
 		return o.Spec.Enabled
 	case *agentv1alpha1.CustomCommand:

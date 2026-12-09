@@ -171,6 +171,10 @@ func (b *AgentBiz) extractionSummarizer(
 	if cm == nil {
 		return b.deps.Summarize
 	}
+	cm = cm.WithHeaders(chatmodel.MergeHeaders(
+		chatmodel.HeadersForEndpoint(row.BaseURL, b.deps.LLMBaseURL, b.deps.LLMHeaders),
+		row.Headers,
+	))
 	return NewSummarizer(cm)
 }
 

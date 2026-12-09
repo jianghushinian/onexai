@@ -363,7 +363,9 @@ func ProvideAgentBiz(
 	// any other, and leaving it uncapped would make the one call that only ever
 	// runs on an oversized context the one call with no bound on its bill.
 	summarize := agentbiz.NewSummarizer(chatmodel.NewOpenAIChatModel(
-		cfg.LLMBaseURL, cfg.LLMAPIKey, agentChatModel(cfg)).WithMaxTokens(cfg.LLMMaxTokens))
+		cfg.LLMBaseURL, cfg.LLMAPIKey, agentChatModel(cfg)).
+		WithHeaders(cfg.LLMHeaders).
+		WithMaxTokens(cfg.LLMMaxTokens))
 
 	// Say what the budget resolved to. A misspelled or absent config key decodes
 	// to zero rather than erroring, and zero means "no context management" — the
@@ -393,6 +395,8 @@ func ProvideAgentBiz(
 		RunTimeout:               runTimeout,
 		Resources:                resources,
 		ModelAPIKeyEncryptionKey: cfg.ModelAPIKeyEncryptionKey,
+		LLMBaseURL:               cfg.LLMBaseURL,
+		LLMHeaders:               cfg.LLMHeaders,
 		// The same service the invoke API and the a2a_invoke tool use: a Chat
 		// turn addressed to an external agent must produce the same calls, the
 		// same credentials and the same invocation records as the debug panel.
@@ -434,6 +438,8 @@ func ProvideModelConfig(cfg *Config) *modelbiz.Config {
 		EncryptionKey:         cfg.ModelAPIKeyEncryptionKey,
 		AllowPrivateEndpoints: cfg.LLMAllowPrivateEndpoints,
 		TestTimeout:           cfg.LLMTestTimeout,
+		BaseURL:               cfg.LLMBaseURL,
+		Headers:               cfg.LLMHeaders,
 	}
 }
 

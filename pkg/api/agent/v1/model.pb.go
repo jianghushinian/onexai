@@ -80,7 +80,16 @@ type Model struct {
 	// namespace is the business line that owns this endpoint. It is part of
 	// the reference identity: a model in another namespace is reachable only
 	// through a ReferenceGrant, just like an MCP server or a skill.
-	Namespace     string `protobuf:"bytes,15,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Namespace string `protobuf:"bytes,15,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// headers are extra request headers this endpoint requires, beyond the
+	// OpenAI wire format (OpenCode's x-opencode-session, for example). They are
+	// sent on every call to this model, including the connectivity test.
+	//
+	// They are stored in the resource and are not a place for credentials: the
+	// API key has its own field and is sealed at rest. Content-Type and
+	// Authorization are set by the client after these, so a header here cannot
+	// replace the credential.
+	Headers       map[string]string `protobuf:"bytes,16,rep,name=headers,proto3" json:"headers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -218,6 +227,13 @@ func (x *Model) GetNamespace() string {
 		return x.Namespace
 	}
 	return ""
+}
+
+func (x *Model) GetHeaders() map[string]string {
+	if x != nil {
+		return x.Headers
+	}
+	return nil
 }
 
 // TestModelRequest asks the runtime to make one minimal completion against an
@@ -801,7 +817,7 @@ var File_agent_v1_model_proto protoreflect.FileDescriptor
 
 const file_agent_v1_model_proto_rawDesc = "" +
 	"\n" +
-	"\x14agent/v1/model.proto\x12\bagent.v1\x1a,github.com/onexstack/defaults/defaults.proto\"\xfd\x03\n" +
+	"\x14agent/v1/model.proto\x12\bagent.v1\x1a,github.com/onexstack/defaults/defaults.proto\"\xf1\x04\n" +
 	"\x05Model\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdisplayName\x18\x02 \x01(\tR\vdisplayName\x12\x16\n" +
@@ -818,8 +834,12 @@ const file_agent_v1_model_proto_rawDesc = "" +
 	"\fcapabilities\x18\f \x03(\tR\fcapabilities\x12\x14\n" +
 	"\x05owner\x18\r \x01(\tR\x05owner\x12\x1c\n" +
 	"\thasAPIKey\x18\x0e \x01(\bR\thasAPIKey\x12\x1c\n" +
-	"\tnamespace\x18\x0f \x01(\tR\tnamespace\x1a9\n" +
+	"\tnamespace\x18\x0f \x01(\tR\tnamespace\x126\n" +
+	"\aheaders\x18\x10 \x03(\v2\x1c.agent.v1.Model.HeadersEntryR\aheaders\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a:\n" +
+	"\fHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"R\n" +
 	"\x10TestModelRequest\x12%\n" +
@@ -863,7 +883,7 @@ func file_agent_v1_model_proto_rawDescGZIP() []byte {
 	return file_agent_v1_model_proto_rawDescData
 }
 
-var file_agent_v1_model_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_agent_v1_model_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_agent_v1_model_proto_goTypes = []any{
 	(*Model)(nil),               // 0: agent.v1.Model
 	(*TestModelRequest)(nil),    // 1: agent.v1.TestModelRequest
@@ -879,21 +899,23 @@ var file_agent_v1_model_proto_goTypes = []any{
 	(*ListModelRequest)(nil),    // 11: agent.v1.ListModelRequest
 	(*ListModelResponse)(nil),   // 12: agent.v1.ListModelResponse
 	nil,                         // 13: agent.v1.Model.LabelsEntry
+	nil,                         // 14: agent.v1.Model.HeadersEntry
 }
 var file_agent_v1_model_proto_depIdxs = []int32{
 	13, // 0: agent.v1.Model.labels:type_name -> agent.v1.Model.LabelsEntry
-	0,  // 1: agent.v1.TestModelRequest.model:type_name -> agent.v1.Model
-	0,  // 2: agent.v1.CreateModelRequest.model:type_name -> agent.v1.Model
-	0,  // 3: agent.v1.CreateModelResponse.model:type_name -> agent.v1.Model
-	0,  // 4: agent.v1.UpdateModelRequest.model:type_name -> agent.v1.Model
-	0,  // 5: agent.v1.UpdateModelResponse.model:type_name -> agent.v1.Model
-	0,  // 6: agent.v1.GetModelResponse.model:type_name -> agent.v1.Model
-	0,  // 7: agent.v1.ListModelResponse.models:type_name -> agent.v1.Model
-	8,  // [8:8] is the sub-list for method output_type
-	8,  // [8:8] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	14, // 1: agent.v1.Model.headers:type_name -> agent.v1.Model.HeadersEntry
+	0,  // 2: agent.v1.TestModelRequest.model:type_name -> agent.v1.Model
+	0,  // 3: agent.v1.CreateModelRequest.model:type_name -> agent.v1.Model
+	0,  // 4: agent.v1.CreateModelResponse.model:type_name -> agent.v1.Model
+	0,  // 5: agent.v1.UpdateModelRequest.model:type_name -> agent.v1.Model
+	0,  // 6: agent.v1.UpdateModelResponse.model:type_name -> agent.v1.Model
+	0,  // 7: agent.v1.GetModelResponse.model:type_name -> agent.v1.Model
+	0,  // 8: agent.v1.ListModelResponse.models:type_name -> agent.v1.Model
+	9,  // [9:9] is the sub-list for method output_type
+	9,  // [9:9] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_model_proto_init() }
@@ -907,7 +929,7 @@ func file_agent_v1_model_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_v1_model_proto_rawDesc), len(file_agent_v1_model_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   14,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

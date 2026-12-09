@@ -40,6 +40,9 @@ type ModelSpec struct {
 	CredentialRef *corev1.SecretKeySelector
 	Capabilities  []string
 	Params        ModelParams
+	// Headers are extra request headers this endpoint requires. See the
+	// versioned type for the full contract.
+	Headers map[string]string
 }
 
 // ModelParams are the sampling defaults for an endpoint.

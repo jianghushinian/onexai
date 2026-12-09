@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -53,6 +54,11 @@ type Config struct {
 	AllowPrivateEndpoints bool
 	// TestTimeout bounds one connectivity test.
 	TestTimeout time.Duration
+	// BaseURL and Headers describe the deployment's own model gateway. A probe
+	// of a user endpoint on that same host carries the same routing headers the
+	// deployment's own calls do; see chatmodel.HeadersForEndpoint.
+	BaseURL string
+	Headers map[string]string
 }
 
 // ModelBiz is the model-endpoint business logic.
@@ -141,7 +147,7 @@ func (b *modelBiz) Create(ctx context.Context, req *v1.CreateModelRequest) (*v1.
 
 // Get implements ModelBiz.
 func (b *modelBiz) Get(ctx context.Context, req *v1.GetModelRequest) (*v1.GetModelResponse, error) {
-	row, err := b.store.Models().Get(ctx, where.F("name", req.GetName()))
+	row, err := b.store.Models().Get(ctx, agentmodel.EntryFilter(req.GetName()))
 	if err := storeerr.GetError(row, err, "model %q not found", req.GetName()); err != nil {
 		return nil, err
 	}
@@ -168,7 +174,7 @@ func (b *modelBiz) Reveal(ctx context.Context, name string, caller Caller) (stri
 	if b.store == nil {
 		return "", errno.ErrNotConfigured.WithMessage("服务未配置资源存储，无法读取模型密钥")
 	}
-	row, err := b.store.Models().Get(ctx, where.F("name", name))
+	row, err := b.store.Models().Get(ctx, agentmodel.EntryFilter(name))
 	if err := storeerr.GetError(row, err, "model %q not found", name); err != nil {
 		return "", err
 	}
@@ -219,7 +225,10 @@ func (b *modelBiz) Update(ctx context.Context, req *v1.UpdateModelRequest) (*v1.
 		return nil, errno.ErrInvalidArgument.WithMessage(
 			"api key must be plaintext; the enc:v1: form is reserved for storage")
 	}
-	existing, err := b.store.Models().Get(ctx, where.F("name", row.Name))
+	// A bare name is ambiguous once two namespaces hold the same model, so the
+	// lookup is keyed by the canonical reference whenever the request names a
+	// namespace. Without one it keeps the legacy bare-name behaviour.
+	existing, err := b.store.Models().Get(ctx, agentmodel.EntryFilter(modelLookupRef(row)))
 	if err := storeerr.GetError(existing, err, "model %q not found", row.Name); err != nil {
 		return nil, err
 	}
@@ -240,6 +249,19 @@ func (b *modelBiz) Update(ctx context.Context, req *v1.UpdateModelRequest) (*v1.
 		return nil, storeerr.Write(err)
 	}
 	return &v1.UpdateModelResponse{Model: conversion.ModelModelToModelV1(row)}, nil
+}
+
+// modelLookupRef renders the store lookup key for a model: the canonical
+// "namespace/name" when the request named a namespace, else the bare legacy
+// name. A bare name is ambiguous once two namespaces hold the same model.
+func modelLookupRef(row *agentmodel.ModelM) string {
+	if row == nil {
+		return ""
+	}
+	if row.Namespace == "" {
+		return row.Name
+	}
+	return agentmodel.CanonicalRef(row.Namespace, row.Name)
 }
 
 // mergeModelUpdate fills the stored values a full-row update would otherwise
@@ -298,6 +320,11 @@ func resolveBaseURL(row *agentmodel.ModelM) error {
 
 // Delete implements ModelBiz.
 func (b *modelBiz) Delete(ctx context.Context, req *v1.DeleteModelRequest) (*v1.DeleteModelResponse, error) {
+	// The store's delete hook receives one name string, not a where.Options.
+	// EntryFilter would split the canonical "namespace/name" into two predicates
+	// and SingleKey would hand the hook the bare name, losing the namespace and
+	// making every same-name model ambiguous. Pass the canonical name through
+	// unchanged; the model store parses its namespace.
 	if err := b.store.Models().Delete(ctx, where.F("name", req.GetName())); err != nil {
 		return nil, storeerr.Write(err)
 	}
@@ -338,8 +365,27 @@ func (b *modelBiz) Test(ctx context.Context, req *v1.TestModelRequest) (*v1.Test
 	}
 
 	timeout, allowPrivate := b.probeSettings()
+	headers := chatmodel.MergeHeaders(
+		chatmodel.HeadersForEndpoint(baseURL, b.config.BaseURL, b.config.Headers),
+		inline.GetHeaders(),
+	)
 
-	return probeModel(ctx, baseURL, key, inline.GetModel(), timeout, allowPrivate), nil
+	// The chat probe is not meaningful for an embedding endpoint: it would post
+	// a chat completion and the provider would answer "model does not support
+	// this protocol", which describes the probe, not the model. Probe the
+	// operation the endpoint actually serves.
+	if isEmbeddingModel(inline) {
+		return probeEmbedding(ctx, baseURL, key, inline.GetModel(), timeout, allowPrivate, headers), nil
+	}
+	return probeModel(ctx, baseURL, key, inline.GetModel(), timeout, allowPrivate, headers), nil
+}
+
+// isEmbeddingModel reports whether the endpoint is an embeddings model. It
+// reads the declared capability only: a model name is a vendor's label, not a
+// contract, and guessing the protocol from it makes the test describe the
+// guess rather than the endpoint.
+func isEmbeddingModel(m *v1.Model) bool {
+	return chatmodel.Parse(m.GetCapabilities()).Has(chatmodel.CapEmbedding)
 }
 
 // fillTestModelFromStored fills the endpoint fields a connectivity test can
@@ -351,7 +397,7 @@ func (b *modelBiz) fillTestModelFromStored(ctx context.Context, name string, m *
 		return nil
 	}
 
-	existing, err := b.store.Models().Get(ctx, where.F("name", name))
+	existing, err := b.store.Models().Get(ctx, agentmodel.EntryFilter(name))
 	if err := storeerr.GetError(existing, err, "model %q not found", name); err != nil {
 		return err
 	}
@@ -365,6 +411,14 @@ func (b *modelBiz) fillTestModelFromStored(ctx context.Context, name string, m *
 	if m.GetModel() == "" {
 		m.Model = existing.Model //nolint:protogetter // writing the request field
 	}
+	if len(m.GetHeaders()) == 0 {
+		m.Headers = existing.Headers //nolint:protogetter // writing the request field
+	}
+	// The probe chooses chat vs /embeddings from the declared capabilities, so a
+	// name-only test must inherit the stored declaration too.
+	if len(m.GetCapabilities()) == 0 {
+		m.Capabilities = existing.Capabilities //nolint:protogetter // writing the request field
+	}
 
 	return nil
 }
@@ -377,7 +431,7 @@ func (b *modelBiz) testKey(ctx context.Context, name, inline string) (string, er
 		return inline, nil
 	}
 
-	row, err := b.store.Models().Get(ctx, where.F("name", name))
+	row, err := b.store.Models().Get(ctx, agentmodel.EntryFilter(name))
 	if err := storeerr.GetError(row, err, "model %q not found", name); err != nil {
 		return "", err
 	}
@@ -400,12 +454,15 @@ func (b *modelBiz) probeSettings() (time.Duration, bool) {
 // failure is a 200 with ok=false: the request was valid, the endpoint was not.
 func probeModel(
 	ctx context.Context, baseURL, key, model string, timeout time.Duration, allowPrivate bool,
+	headers map[string]string,
 ) *v1.TestModelResponse {
 	client := netguard.NewFetcher(netguard.Options{
 		AllowPrivateHosts: allowPrivate,
 		Timeout:           timeout,
 	}).Client()
-	cm := chatmodel.NewOpenAIChatModel(baseURL, key, model).WithHTTPClient(client)
+	cm := chatmodel.NewOpenAIChatModel(baseURL, key, model).
+		WithHeaders(headers).
+		WithHTTPClient(client)
 
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -422,6 +479,57 @@ func probeModel(
 	}
 
 	return &v1.TestModelResponse{Ok: true, LatencyMs: latency, Message: "ok"}
+}
+
+// probeEmbedding posts one minimal /embeddings request. It mirrors probeModel's
+// transport policy (netguard, timeout, custom headers) so the two probes fail
+// for the same reasons; only the operation differs.
+func probeEmbedding(
+	ctx context.Context, baseURL, key, model string, timeout time.Duration, allowPrivate bool,
+	headers map[string]string,
+) *v1.TestModelResponse {
+	client := netguard.NewFetcher(netguard.Options{
+		AllowPrivateHosts: allowPrivate,
+		Timeout:           timeout,
+	}).Client()
+
+	payload, err := json.Marshal(map[string]any{"model": model, "input": []string{"ping"}})
+	if err != nil {
+		return &v1.TestModelResponse{Ok: false, Message: "failed to encode the embedding probe"}
+	}
+	endpoint := strings.TrimRight(baseURL, "/") + "/embeddings"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(string(payload)))
+	if err != nil {
+		return &v1.TestModelResponse{Ok: false, Message: "invalid embedding endpoint"}
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+
+	started := time.Now()
+	resp, err := client.Do(req)
+	latency := time.Since(started).Milliseconds()
+	if err != nil {
+		return &v1.TestModelResponse{
+			Ok:        false,
+			LatencyMs: latency,
+			Message:   describeProbeError(err, key, timeout),
+		}
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
+		return &v1.TestModelResponse{Ok: true, LatencyMs: latency, Message: "ok"}
+	}
+	msg := fmt.Sprintf("upstream returned %d", resp.StatusCode)
+	if summary := summarizeUpstreamBody(string(body)); summary != "" {
+		msg += ": " + summary
+	}
+	return &v1.TestModelResponse{Ok: false, LatencyMs: latency, Message: redactSecret(msg, key)}
 }
 
 // maxProbeMessageRunes bounds the failure description a caller renders. The

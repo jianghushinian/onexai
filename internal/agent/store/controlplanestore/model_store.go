@@ -148,14 +148,24 @@ func NewModelStore(client *declclient.Client, namespace string) *modelStore {
 		},
 		DeleteFunc: func(ctx context.Context, name string) error {
 			// Deleting something already gone is success; a retried delete must not
-			// surface as an error. An ambiguous name is refused before the call.
+			// surface as an error. An ambiguous bare name is refused before the call.
+			//
+			// A qualified "namespace/name" (what the API middleware produces from
+			// ?namespace=) names its own namespace and must not be re-resolved:
+			// once the same name exists in two namespaces, resolution by name is
+			// ambiguous and the delete would be refused for the very object the
+			// caller addressed.
+			ref := model.SplitRef(name)
+			if ref.Namespace != "" {
+				return ignoreNotFound(client.Clientset.AgentV1alpha1().Models(ref.Namespace).Delete(ctx, ref.Name, metav1.DeleteOptions{}))
+			}
 			ns, err := resolveNamespace(
 				func() ([]*agentv1alpha1.Model, error) { return lister.List(labels.Everything()) },
-				name, writeNamespace(namespace))
+				ref.Name, writeNamespace(namespace))
 			if err != nil {
 				return err
 			}
-			return ignoreNotFound(client.Clientset.AgentV1alpha1().Models(ns).Delete(ctx, name, metav1.DeleteOptions{}))
+			return ignoreNotFound(client.Clientset.AgentV1alpha1().Models(ns).Delete(ctx, ref.Name, metav1.DeleteOptions{}))
 		},
 	}}
 }
@@ -182,6 +192,7 @@ func modelFromCR(cr *agentv1alpha1.Model) model.ModelM {
 		BaseURL:      cr.Spec.Endpoint,
 		Model:        cr.Spec.Model,
 		Capabilities: model.StringList(cr.Spec.Capabilities),
+		Headers:      cr.Spec.Headers,
 		Labels:       labelsFrom(cr),
 		CreatedAt:    unixMilli(cr.CreationTimestamp),
 		UpdatedAt:    unixMilli(cr.CreationTimestamp),
@@ -199,6 +210,7 @@ func ModelToCR(row *model.ModelM, cr *agentv1alpha1.Model) {
 	cr.Spec.Endpoint = row.BaseURL
 	cr.Spec.Model = row.Model
 	cr.Spec.Capabilities = []string(row.Capabilities)
+	cr.Spec.Headers = row.Headers
 	cr.Spec.CredentialRef = nil
 	if row.APIKey != "" {
 		cr.Spec.CredentialRef = &corev1.SecretKeySelector{

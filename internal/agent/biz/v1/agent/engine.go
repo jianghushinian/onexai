@@ -64,6 +64,9 @@ type EngineConfig struct {
 	BaseURL string
 	APIKey  string
 	Model   string
+	// Headers are extra request headers the deployment's model gateway
+	// requires. They are used only when a model is built from the fields above.
+	Headers map[string]string
 	// FallbackModel, MaxRetries and Backoff apply to a model built from the
 	// fields above. They are ignored when ChatModel is supplied, which is
 	// assumed to be configured already.

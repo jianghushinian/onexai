@@ -58,6 +58,12 @@ const (
 	// the vendor inference; a user-configured endpoint served under a
 	// vision-looking name would otherwise be handed an image it rejects.
 	CapTextOnly Capability = "text-only"
+	// CapEmbedding means the endpoint serves /embeddings rather than chat
+	// completions. It is explicit only: unlike vision, there is no safe vendor
+	// inference here — an embedding endpoint and a chat endpoint share names in
+	// the wild, and probing the wrong operation describes the probe, not the
+	// model.
+	CapEmbedding Capability = "embedding"
 )
 
 // Capabilities is a declared set.
@@ -101,7 +107,7 @@ func (c Capabilities) Names() []string {
 	out := make([]string, 0, len(c))
 	// The known capabilities first, in declaration order, so the common case
 	// reads the way the constants do.
-	for _, known := range []Capability{CapVision, CapImageGeneration, CapTextOnly} {
+	for _, known := range []Capability{CapVision, CapImageGeneration, CapTextOnly, CapEmbedding} {
 		if c[known] {
 			out = append(out, string(known))
 		}
@@ -120,7 +126,7 @@ func (c Capabilities) Names() []string {
 // knownCapability reports whether name is one this build defines.
 func knownCapability(name Capability) bool {
 	switch name {
-	case CapVision, CapImageGeneration, CapTextOnly:
+	case CapVision, CapImageGeneration, CapTextOnly, CapEmbedding:
 		return true
 	default:
 		return false

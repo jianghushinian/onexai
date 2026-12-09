@@ -54,8 +54,12 @@ type ModelM struct {
 	// is what it can be asked to do, and a filter written for one would
 	// silently change meaning under the other.
 	Capabilities StringList `gorm:"type:text" json:"capabilities"`
-	CreatedAt    int64      `json:"created_at"`
-	UpdatedAt    int64      `gorm:"autoUpdateTime:milli" json:"updated_at"`
+	// Headers are extra request headers this endpoint requires. They are stored
+	// as JSON text, like Capabilities, so a legacy SQL row still carries them if
+	// a deployment reads models from the database.
+	Headers   StringMap `gorm:"type:text" json:"headers"`
+	CreatedAt int64     `json:"created_at"`
+	UpdatedAt int64     `gorm:"autoUpdateTime:milli" json:"updated_at"`
 }
 
 // TableName returns the model table name.

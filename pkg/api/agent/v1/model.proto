@@ -63,6 +63,15 @@ message Model {
     // the reference identity: a model in another namespace is reachable only
     // through a ReferenceGrant, just like an MCP server or a skill.
     string namespace = 15;
+    // headers are extra request headers this endpoint requires, beyond the
+    // OpenAI wire format (OpenCode's x-opencode-session, for example). They are
+    // sent on every call to this model, including the connectivity test.
+    //
+    // They are stored in the resource and are not a place for credentials: the
+    // API key has its own field and is sealed at rest. Content-Type and
+    // Authorization are set by the client after these, so a header here cannot
+    // replace the credential.
+    map<string, string> headers = 16;
 }
 
 // TestModelRequest asks the runtime to make one minimal completion against an
